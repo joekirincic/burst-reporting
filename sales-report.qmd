@@ -1,0 +1,418 @@
+---
+format:
+  typst:
+    keep-typ: false
+params:
+  store_key: 999999
+  year: 2024
+  month: 2
+---
+
+```{=typst}
+#import "sales-report-template.typ": *
+```
+
+```{r}
+#| label: setup
+#| include: false
+
+# Load required libraries
+library(contoso)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(gt)
+library(scales)
+library(lubridate)
+
+# Set knitr options for graphics
+knitr::opts_chunk$set(
+  dev = "svglite"
+)
+
+# Set ggplot theme
+theme_set(theme_minimal(base_size = 11))
+```
+
+```{r}
+#| label: data-prep
+#| include: false
+
+# Get parameters
+store_id <- params$store_key
+report_year <- params$year
+report_month <- params$month
+
+# Load and prepare data
+sales_data <- sales %>%
+  inner_join(store, by = "store_key") %>%
+  inner_join(product, by = "product_key")
+
+# Filter for specific store and month
+store_sales <- sales_data %>%
+  filter(
+    store_key == store_id,
+    year(order_date) == report_year,
+    month(order_date) == report_month
+  )
+
+# Get store information
+store_info <- store %>%
+  filter(store_key == store_id) %>%
+  slice(1)
+
+# Calculate previous month for comparison
+prev_month_date <- ymd(paste(report_year, report_month, "01")) - months(1)
+prev_year <- year(prev_month_date)
+prev_month <- month(prev_month_date)
+
+# Get previous month data
+prev_month_sales <- sales_data %>%
+  filter(
+    store_key == store_id,
+    year(order_date) == prev_year,
+    month(order_date) == prev_month
+  )
+
+# Format report period
+report_period <- format(ymd(paste(report_year, report_month, "01")), "%B %Y")
+
+# Calculate key metrics
+current_metrics <- store_sales %>%
+  summarise(
+    total_revenue = sum(net_revenue, na.rm = TRUE),
+    total_margin = sum(margin, na.rm = TRUE),
+    total_orders = n_distinct(order_key),
+    total_quantity = sum(quantity, na.rm = TRUE),
+    avg_order_value = total_revenue / total_orders,
+    margin_pct = (total_margin / total_revenue) * 100
+  )
+
+prev_metrics <- prev_month_sales %>%
+  summarise(
+    total_revenue = sum(net_revenue, na.rm = TRUE),
+    total_margin = sum(margin, na.rm = TRUE),
+    total_orders = n_distinct(order_key),
+    avg_order_value = total_revenue / total_orders
+  )
+
+# Calculate changes
+revenue_change <- if(nrow(prev_metrics) > 0 && prev_metrics$total_revenue > 0) {
+  ((current_metrics$total_revenue - prev_metrics$total_revenue) / prev_metrics$total_revenue) * 100
+} else { 0 }
+
+margin_change <- if(nrow(prev_metrics) > 0 && prev_metrics$total_margin > 0) {
+  ((current_metrics$total_margin - prev_metrics$total_margin) / prev_metrics$total_margin) * 100
+} else { 0 }
+
+orders_change <- if(nrow(prev_metrics) > 0 && prev_metrics$total_orders > 0) {
+  ((current_metrics$total_orders - prev_metrics$total_orders) / prev_metrics$total_orders) * 100
+} else { 0 }
+
+aov_change <- if(nrow(prev_metrics) > 0 && coalesce(prev_metrics$avg_order_value, 0) > 0) {
+  ((current_metrics$avg_order_value - prev_metrics$avg_order_value) / prev_metrics$avg_order_value) * 100
+} else { 0 }
+```
+
+```{=typst}
+#show: sales-report.with(
+  title: "Monthly Sales Report",
+  store-name: "`r store_info$description`",
+  store-id: "`r store_id`",
+  report-period: "`r report_period`",
+  country: "`r store_info$country_name`",
+  state: "`r if_else(is.na(store_info$state), '', store_info$state)`"
+)
+```
+
+# Executive Summary
+
+This report provides a comprehensive analysis of sales performance for `r store_info$description` during `r report_period`. The analysis includes revenue trends, product performance, and key insights to support strategic decision-making.
+
+```{=typst}
+#grid(
+  columns: (1fr, 1fr, 1fr, 1fr),
+  column-gutter: 12pt,
+  kpi-box(
+    "Total Revenue",
+    "`r dollar(current_metrics$total_revenue, accuracy = 1)`",
+    change: `r round(revenue_change, 1)`
+  ),
+  kpi-box(
+    "Gross Margin",
+    "`r dollar(current_metrics$total_margin, accuracy = 1)`",
+    change: `r round(margin_change, 1)`
+  ),
+  kpi-box(
+    "Total Orders",
+    "`r comma(current_metrics$total_orders)`",
+    change: `r round(orders_change, 1)`
+  ),
+  kpi-box(
+    "Avg Order Value",
+    "`r dollar(current_metrics$avg_order_value, accuracy = 1)`",
+    change: `r round(aov_change, 1)`
+  )
+)
+```
+
+```{r}
+#| label: summary-stats
+#| include: false
+
+# Additional summary stats for narrative
+top_category <- store_sales %>%
+  group_by(category_name) %>%
+  summarise(revenue = sum(net_revenue, na.rm = TRUE)) %>%
+  arrange(desc(revenue)) %>%
+  slice(1)
+
+total_customers <- n_distinct(store_sales$customer_key)
+```
+
+During `r report_period`, the store processed **`r comma(current_metrics$total_orders)` orders** from **`r comma(total_customers)` unique customers**, generating **`r dollar(current_metrics$total_revenue, accuracy = 1)`** in net revenue with a margin of **`r percent(current_metrics$margin_pct/100, accuracy = 0.1)`**. The top-performing category was **`r top_category$category_name`** with **`r dollar(top_category$revenue, accuracy = 1)`** in revenue.
+
+# Sales Performance
+
+## Daily Sales Trend
+
+The chart below shows the daily sales performance throughout the month, highlighting revenue patterns and peak sales days.
+
+```{r}
+#| label: fig-daily-trend
+#| fig-cap: "Daily Revenue Trend"
+#| fig-width: 7
+#| fig-height: 3.5
+#| echo: false
+#| warning: false
+
+daily_sales <- store_sales %>%
+  group_by(order_date) %>%
+  summarise(
+    daily_revenue = sum(net_revenue, na.rm = TRUE),
+    daily_orders = n_distinct(order_key)
+  ) %>%
+  arrange(order_date)
+
+ggplot(daily_sales, aes(x = order_date, y = daily_revenue)) +
+  geom_line(color = "#3b82f6", linewidth = 1) +
+  geom_point(color = "#1e3a8a", size = 2) +
+  scale_y_continuous(labels = dollar_format(), expand = expansion(mult = c(0, 0.1))) +
+  scale_x_date(date_breaks = "3 days", date_labels = "%b %d") +
+  labs(
+    title = paste("Daily Revenue -", report_period),
+    x = NULL,
+    y = "Net Revenue"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold", size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid.minor = element_blank()
+  )
+```
+
+```{r}
+#| label: daily-analysis
+#| include: false
+
+peak_day <- daily_sales %>%
+  arrange(desc(daily_revenue)) %>%
+  slice(1)
+
+avg_daily_revenue <- mean(daily_sales$daily_revenue, na.rm = TRUE)
+```
+
+The analysis reveals that **`r format(peak_day$order_date, '%B %d')`** was the highest revenue day with **`r dollar(peak_day$daily_revenue, accuracy = 1)`**, representing **`r percent(peak_day$daily_revenue / current_metrics$total_revenue, accuracy = 0.1)`** of total monthly revenue. Average daily revenue was **`r dollar(avg_daily_revenue, accuracy = 1)`**.
+
+## Category Performance
+
+```{r}
+#| label: fig-category
+#| fig-cap: "Revenue by Product Category"
+#| fig-width: 7
+#| fig-height: 4
+#| echo: false
+#| warning: false
+
+category_sales <- store_sales %>%
+  group_by(category_name) %>%
+  summarise(
+    revenue = sum(net_revenue, na.rm = TRUE),
+    margin = sum(margin, na.rm = TRUE),
+    quantity = sum(quantity, na.rm = TRUE)
+  ) %>%
+  arrange(desc(revenue)) %>%
+  mutate(
+    revenue_pct = revenue / sum(revenue) * 100,
+    category_name = reorder(category_name, revenue)
+  )
+
+ggplot(category_sales, aes(x = revenue, y = category_name)) +
+  geom_col(fill = "#3b82f6") +
+  geom_text(aes(label = dollar(revenue, accuracy = 1)),
+            hjust = -0.1, size = 3) +
+  scale_x_continuous(labels = dollar_format(), expand = expansion(mult = c(0, 0.15))) +
+  labs(
+    title = paste("Revenue by Category -", report_period),
+    x = "Net Revenue",
+    y = NULL
+  ) +
+  theme(
+    plot.title = element_text(face = "bold", size = 12),
+    panel.grid.major.y = element_blank()
+  )
+```
+
+# Product Analysis
+
+## Top 10 Products
+
+The table below shows the top 10 products by revenue for the reporting period.
+
+```{r}
+#| label: tbl-top-products
+#| tbl-cap: "Top 10 Products by Revenue"
+#| echo: false
+
+top_products <- store_sales %>%
+  group_by(product_name, category_name) %>%
+  summarise(
+    quantity = sum(quantity, na.rm = TRUE),
+    revenue = sum(net_revenue, na.rm = TRUE),
+    margin = sum(margin, na.rm = TRUE),
+    margin_pct = (margin / revenue) * 100,
+    .groups = "drop"
+  ) %>%
+  arrange(desc(revenue)) %>%
+  slice(1:10)
+
+top_products %>%
+  gt() %>%
+  cols_label(
+    product_name = "Product",
+    category_name = "Category",
+    quantity = "Units Sold",
+    revenue = "Revenue",
+    margin = "Margin",
+    margin_pct = "Margin %"
+  ) %>%
+  fmt_number(
+    columns = quantity,
+    decimals = 0
+  ) %>%
+  fmt_currency(
+    columns = c(revenue, margin),
+    currency = "USD",
+    decimals = 0
+  ) %>%
+  fmt_percent(
+    columns = margin_pct,
+    scale_values = FALSE,
+    decimals = 1
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  # tab_style(
+  #   style = cell_fill(color = "#f3f4f6"),
+  #   locations = cells_body(rows = seq(2, 10, 2))
+  # ) %>%
+  opt_row_striping() %>%
+  tab_options(
+    table.font.size = px(9),
+    heading.title.font.size = px(11),
+    heading.subtitle.font.size = px(10)
+  )
+```
+
+## Category Summary
+
+```{r}
+#| label: tbl-category-summary
+#| tbl-cap: "Performance by Product Category"
+#| echo: false
+
+category_sales %>%
+  arrange(desc(revenue)) %>%
+  mutate(margin_pct = (margin / revenue) * 100) %>%
+  gt() %>%
+  cols_label(
+    category_name = "Category",
+    quantity = "Units Sold",
+    revenue = "Revenue",
+    revenue_pct = "Revenue %",
+    margin = "Margin",
+    margin_pct = "Margin %"
+  ) %>%
+  fmt_number(
+    columns = quantity,
+    decimals = 0
+  ) %>%
+  fmt_currency(
+    columns = c(revenue, margin),
+    currency = "USD",
+    decimals = 0
+  ) %>%
+  fmt_percent(
+    columns = c(revenue_pct, margin_pct),
+    scale_values = FALSE,
+    decimals = 1
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) %>%
+  # tab_style(
+  #   style = cell_fill(color = "#f3f4f6"),
+  #   locations = cells_body(rows = seq(2, nrow(category_sales), 2))
+  # ) %>%
+  opt_row_striping() %>%
+  tab_options(
+    table.font.size = px(9),
+    heading.title.font.size = px(11)
+  )
+```
+
+# Key Insights & Recommendations
+
+```{r}
+#| label: insights-prep
+#| include: false
+
+# Prepare insights data
+revenue_trend <- if(revenue_change > 0) "increased" else "decreased"
+revenue_direction <- if(revenue_change > 0) "growth" else "decline"
+
+top_3_categories <- category_sales %>%
+  arrange(desc(revenue)) %>%
+  slice(1:3)
+
+top_margin_product <- top_products %>%
+  arrange(desc(margin_pct)) %>%
+  slice(1)
+```
+
+```{=typst}
+#info-box("Performance Highlights", [
+  - Revenue `r revenue_trend` by *`r abs(round(revenue_change, 1))`%* compared to the previous month
+  - Top 3 categories (*`r paste(top_3_categories$category_name, collapse = ", ")`*) account for *`r percent(sum(top_3_categories$revenue_pct)/100, accuracy = 0.1)`* of total revenue
+  - Highest margin product: *`r top_margin_product$product_name`* with *`r percent(top_margin_product$margin_pct/100, accuracy = 0.1)`* margin
+])
+```
+
+## Recommendations
+
+Based on the analysis of `r report_period` performance, the following recommendations are proposed:
+
+1. **`r if(revenue_change > 0) "Sustain Growth Momentum" else "Address Revenue Decline"`**: The `r abs(round(revenue_change, 1))`% `r revenue_direction` requires `r if(revenue_change > 0) "continued focus on successful strategies" else "immediate attention to identify and address root causes"`.
+
+2. **Optimize High-Performing Categories**: Continue investing in top categories, particularly **`r top_3_categories$category_name[1]`**, which demonstrates strong customer demand.
+
+3. **Enhance Margin Management**: Focus on products with healthy margins like **`r top_margin_product$product_name`** (margin: `r percent(top_margin_product$margin_pct/100, accuracy = 0.1)`) to improve overall profitability.
+
+4. **Inventory Planning**: Ensure adequate stock levels for top-performing products to prevent lost sales opportunities during peak demand periods.
+
+---
+
+*This report was generated using data from the Contoso sales system. All figures are based on net revenue after discounts.*
