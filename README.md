@@ -1,20 +1,20 @@
 # Burst Reporting with R, Quarto, and Typst
 
-An enterprise-scale burst reporting system that generates automated monthly sales reports for retail stores using R, Quarto, and Typst. This project demonstrates how to efficiently produce hundreds of personalized PDF reports from a single template.
+An example of a burst reporting application that generates automated monthly sales reports for retail stores using R, Quarto, and Typst. This project demonstrates how to efficiently produce hundreds of personalized PDF reports from a single template.
 
 ## Overview
 
 This project implements a **burst reporting** solution that:
 
--   Generates individual monthly sales reports for each store in the Contoso sales dataset
--   Produces professional, corporate-styled PDF reports with dynamic content
--   Includes visualizations (ggplot2), formatted tables (gt), and KPI metrics
--   Supports both sequential and parallel processing for optimal performance
--   Uses modern literate programming tools (Quarto) and typesetting (Typst)
+-   Generates individual monthly sales reports for each store in the Contoso sales dataset.
+-   Produces professional, corporate-styled PDF reports with dynamic content.
+-   Includes visualizations and tables via `{ggplot2}` and \`{gt}\`, respectively.
+-   Supports both sequential and parallel processing for optimal performance.
+-   Uses modern literate programming tools Quarto and Typst.
 
 ## What is Burst Reporting?
 
-Burst reporting is the automated generation of multiple personalized reports from a single template. Instead of creating one aggregate report, the system produces individual reports tailored to each store, time period, or business unit. This is essential for enterprises that need to distribute customized reports to multiple stakeholders.
+Burst reporting is the automated generation of multiple personalized reports from a single template. Instead of creating one giant report, the system produces individual reports tailored to each store, time period, or business unit. This is essential for enterprises that need to distribute customized reports to multiple stakeholders.
 
 ## Project Structure
 
@@ -36,21 +36,27 @@ burst-reporting/
 
 ### Required R Packages
 
-``` r
-install.packages(c(
-  "contoso",
-  "dplyr",
-  "tidyr",
-  "ggplot2",
-  "gt",
-  "scales",
-  "lubridate",
-  "quarto",
-  "purrr",
-  "svglite",
-  "mirai"
-))
-```
+-   `{contoso}`
+
+-   `{dplyr}`
+
+-   `{tidyr}`
+
+-   `{ggplot2}`
+
+-   `{gt}`
+
+-   `{scales}`
+
+-   `{lubridate}`
+
+-   `{quarto}`
+
+-   `{purrr}`
+
+-   `{svglite}`
+
+-   `{mirai}`
 
 ## Features
 
@@ -220,12 +226,10 @@ Modify the data preparation section in `burst-report.R` to:
 
 ## Performance Considerations
 
--   **Sequential Mode**: \~5-6 seconds per report
--   **Parallel Mode (6 workers)**: Processes 6 reports simultaneously
--   **Memory**: Each worker requires \~200-300 MB
--   **Disk I/O**: Each report is \~150-200 KB
+-   **Sequential Mode**: \~3 seconds per report.
+-   **Parallel Mode (6 workers)**: \~1.4 seconds per report.
 
-For large report batches (100+ reports), parallel processing can reduce total time by 5-6x.
+Parallel processing can reduce total time by as much as \~4.5x.
 
 ## Data Source
 
@@ -234,17 +238,6 @@ This project uses the `{contoso}` R package, which provides:
 -   **Sales data**: Transaction-level sales records
 -   **Store data**: Store information and locations
 -   **Product data**: Product catalog with categories
-
-The Contoso dataset is a sample retail database commonly used for demonstrations and training.
-
-## Troubleshooting
-
-### Common Issues
-
-1.  **"Typst not found"**: Ensure Quarto is installed and up to date
-2.  **"Package not found"**: Install all required R packages
-3.  **Rendering errors**: Check the log file for detailed error messages
-4.  **Memory issues**: Reduce `NUM_WORKERS` or disable parallel processing
 
 ### Debug Mode
 
@@ -263,14 +256,3 @@ quarto_render(
 ## License
 
 This project is provided as an example for educational and demonstration purposes.
-
-## Acknowledgments
-
--   **Contoso Dataset**: Sample retail data from Microsoft
--   **Quarto**: Open-source scientific and technical publishing system
--   **Typst**: Modern markup-based typesetting system
--   **R Community**: For the excellent data science ecosystem
-
-------------------------------------------------------------------------
-
-*For questions or issues, please refer to the project documentation or contact the development team.*
